@@ -579,15 +579,26 @@ function ganttRolar() {
 const dOf = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
 const isoOf = dt => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 const mondayOf = dt => { const x = new Date(dt); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+/** Demanda no formato de linha do cronograma. */
+function ganttDem(d) {
+  const p = demPct(d), atr = demAtrasada(d);
+  return {
+    ini: d.inicio || d.prazo, fim: d.prazo || d.inicio, titulo: d.titulo, sub: respNome(d.responsavel), p, rot: fp(p), cor: atr ? 'var(--bad)' : DEM_COR[d.status], click: `demandaForm('${d.id}')`,
+    tip: `<b class="t">${esc(d.titulo)}</b>${tipRow('', 'Responsável', esc(respNome(d.responsavel)))}${d.setores.length ? tipRow('', 'Setor', esc(d.setores.join(', '))) : ''}${tipRow('', 'Período', `${fmtDate(d.inicio)} → ${fmtDate(d.prazo)}`)}${tipRow('', 'Situação', atr ? 'Atrasada' : DEM_STATUS[d.status])}${tipRow('', 'Concluído', fp(p))}`,
+  };
+}
 /**
- * Cronograma por semanas: cada semana é um quadrado e a demanda ocupa as semanas
+ * Cronograma por semanas: cada semana é um quadrado e cada linha ocupa as semanas
  * inteiras em que acontece (da semana do início até a semana do prazo).
+ * grupos: [{ nome, itens }] — blocos extras depois das demandas (ex.: medições dos contratos).
  */
-function ganttHtml(list, { maxSemanas = 260, compacto = false } = {}) {
-  const items = list.filter(d => d.status !== 'cancelada' && (d.inicio || d.prazo));
-  if (!items.length) return `<div class="empty"><b>Nenhuma demanda com datas</b>Informe início e prazo para ver o cronograma.</div>`;
+function ganttHtml(list, { maxSemanas = 260, compacto = false, grupos = [] } = {}) {
+  const dem = list.filter(d => d.status !== 'cancelada' && (d.inicio || d.prazo)).map(ganttDem);
+  const blocos = [{ nome: 'Demandas', itens: dem }, ...grupos].map(g => ({ ...g, itens: g.itens.filter(x => x.ini) })).filter(g => g.itens.length);
+  const items = blocos.flatMap(g => g.itens);
+  if (!items.length) return `<div class="empty"><b>Nada com datas para mostrar</b>Informe início e prazo para ver o cronograma.</div>`;
   const SEM = 7 * 864e5, hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-  const st = d => mondayOf(dOf(d.inicio || d.prazo)), en = d => mondayOf(dOf(d.prazo || d.inicio));
+  const st = d => mondayOf(dOf(d.ini)), en = d => mondayOf(dOf(d.fim));
   const semHoje = mondayOf(hoje);
   // período: do início mais antigo (até 1 ano para trás) até o fim mais distante + 1 ano de folga.
   // A tela abre na semana atual (ver ganttRolar) e mostra o quanto couber; o resto é rolagem lateral.
@@ -600,22 +611,36 @@ function ganttHtml(list, { maxSemanas = 260, compacto = false } = {}) {
   const meses = []; cols.forEach((c, i) => { const k = c.getFullYear() * 12 + c.getMonth(); if (!meses.length || meses[meses.length - 1].k !== k) meses.push({ k, i, n: 1, t: c.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }).replace('.', '') }); else meses[meses.length - 1].n++; });
   const headMes = meses.map(m => `<div class="g-mes" style="grid-column:${m.i + 1} / span ${m.n}">${m.n > 1 ? esc(m.t) : ''}</div>`).join('');
   const head = cols.map((c, i) => `<div class="g-wk ${i === iHoje ? 'now' : ''}" title="Semana de ${fmtDate(isoOf(c))}">${String(c.getDate()).padStart(2, '0')}/${String(c.getMonth() + 1).padStart(2, '0')}</div>`).join('');
-  const rows = items.sort((a, b) => st(a) - st(b) || en(a) - en(b)).map(d => {
+  const linha = d => {
     let a = idx(st(d)), b = idx(en(d)); if (b < 0 || a >= semanas) return '';
     a = Math.max(0, a); b = Math.min(semanas - 1, b);
-    const p = demPct(d), cor = demAtrasada(d) ? 'var(--bad)' : DEM_COR[d.status];
-    const tip = `<b class="t">${esc(d.titulo)}</b>${tipRow('', 'Responsável', esc(respNome(d.responsavel)))}${d.setores.length ? tipRow('', 'Setor', esc(d.setores.join(', '))) : ''}${tipRow('', 'Período', `${fmtDate(d.inicio)} → ${fmtDate(d.prazo)}`)}${tipRow('', 'Situação', demAtrasada(d) ? 'Atrasada' : DEM_STATUS[d.status])}${tipRow('', 'Concluído', fp(p))}`;
-    return `<div class="g-row"><div class="g-name" ${compacto ? '' : `onclick="demandaForm('${d.id}')"`} title="${esc(d.titulo)}"><b>${esc(d.titulo)}</b><small>${esc(respNome(d.responsavel))}</small></div>
+    const clk = compacto ? '' : `onclick="${d.click}"`;
+    return `<div class="g-row"><div class="g-name" ${clk} title="${esc(d.titulo)}"><b>${esc(d.titulo)}</b><small>${esc(d.sub)}</small></div>
       <div class="g-track"><div class="g-now" style="left:calc(${iHoje} * var(--w))"></div>
-        <div class="g-bar" style="left:calc(${a} * var(--w));width:calc(${b - a + 1} * var(--w));--c:${cor}" data-tip="${esc(tip)}" ${compacto ? '' : `onclick="demandaForm('${d.id}')"`}><i style="width:${p * 100}%"></i>${b - a >= 1 ? `<span>${fp(p)}</span>` : ''}</div></div></div>`;
+        <div class="g-bar" style="left:calc(${a} * var(--w));width:calc(${b - a + 1} * var(--w));--c:${d.cor}" data-tip="${esc(d.tip)}" ${clk}><i style="width:${d.p * 100}%"></i>${b - a >= 1 ? `<span>${esc(d.rot)}</span>` : ''}</div></div></div>`;
+  };
+  const rows = blocos.map(g => {
+    const ls = g.itens.sort((a, b) => st(a) - st(b) || en(a) - en(b)).map(linha).join('');
+    return ls && (grupos.length ? `<div class="g-row g-grp"><div class="g-name">${esc(g.nome)}</div><div class="g-track"></div></div>` : '') + ls;
   }).join('');
   return `<div class="gantt ${compacto ? 'compact' : ''}" style="--n:${semanas}" data-hoje="${iHoje}"><div class="g-inner">
     <div class="g-row g-head g-head-m"><div class="g-name"></div><div class="g-weeks">${headMes}</div></div>
-    <div class="g-row g-head"><div class="g-name">Demanda</div><div class="g-weeks">${head}</div></div>${rows}</div></div>`;
-}function renderGantt() {
-  const list = demFiltradas();
-  $('#view').innerHTML = `${demToolbar('cronograma')}<div class="card"><div class="card-head"><div><h3>Cronograma</h3><p>Cada quadrado é uma semana (segunda a domingo). A demanda ocupa as semanas inteiras entre início e prazo; a coluna destacada é a semana atual e o preenchimento mais escuro é o % concluído.</p></div>
-    <div class="legend-row">${Object.entries(DEM_STATUS).filter(([k]) => k !== 'cancelada').map(([k, v]) => `<span><i style="background:${DEM_COR[k]}"></i>${v}</span>`).join('')}<span><i style="background:var(--bad)"></i>Atrasada</span></div></div>
-    ${ganttHtml(list)}</div>`;
+    <div class="g-row g-head"><div class="g-name">${!dem.length ? 'Medição' : grupos.length ? 'Demanda / medição' : 'Demanda'}</div><div class="g-weeks">${head}</div></div>${rows}</div></div>`;
+}
+/** Medições no cronograma, seguindo os filtros da tela (setor, situação e busca). */
+function medFiltradas() {
+  if (ui.demResp) return []; // medições não têm responsável
+  const s = norm2(ui.demSearch.trim()), f = ui.demStatus;
+  return medGrupos({
+    filtro: (ata, o, m) => passaSetor(ata.ata.setores, ui.demSetor)
+      && (!f || (f === 'abertas' ? m.status !== 'paga' : f === 'atrasadas' ? medAtrasada(m) && !o.arquivada : MED_DEM[m.status] === f))
+      && (!s || norm2(`${medNome(o, m)} ${osTitulo(o)} ${o.numero} ${o.descricao} ${o.processo} ${arpTitulo(ata.ata)} ${ata.ata.contrato}`).includes(s)),
+  });
+}
+function renderGantt() {
+  const list = demFiltradas(), grupos = medFiltradas();
+  $('#view').innerHTML = `${demToolbar('cronograma')}<div class="card"><div class="card-head"><div><h3>Cronograma</h3><p>Cada quadrado é uma semana (segunda a domingo). A coluna destacada é a semana atual. As medições dos contratos de serviço aparecem em grupo, depois das demandas.</p></div>
+    <div class="legend-row">${Object.entries(DEM_STATUS).filter(([k]) => k !== 'cancelada').map(([k, v]) => `<span><i style="background:${DEM_COR[k]}"></i>${v}${grupos.length ? { afazer: ' / prevista', andamento: '', aguardando: ' / medida', concluida: ' / paga' }[k] : ''}</span>`).join('')}<span><i style="background:var(--bad)"></i>Atrasada</span></div></div>
+    ${ganttHtml(list, { grupos })}</div>`;
   wireDemToolbar(); ganttRolar();
 }

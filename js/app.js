@@ -40,7 +40,7 @@ function navHtml(r) {
       aberta = true;
       const sv = isServ();
       const pags = sv ? ['painel', 'itens', 'empenhos', 'historico', 'config'] : ['painel', 'itens', 'empenhos', 'ordens', 'historico', 'config'];
-      const rot = { itens: sv ? 'Tabela de serviços' : 'Itens', empenhos: sv ? 'Ordens de serviço' : 'Notas de empenho', ordens: 'Ordens de fornecimento' };
+      const rot = { itens: sv ? 'Tabela de serviços' : 'Itens', empenhos: sv ? 'NEs e medições' : 'Notas de empenho', ordens: 'Ordens de fornecimento' };
       const bdg = { itens: sv ? state.ata.catalogo?.n : state.itens.length, empenhos: sv ? state.servicos.length : state.empenhos.length, ordens: state.ordens.length };
       x += `<div class="nav-sub">${pags.map(k => link(k, bdg[k] ?? null, rot[k] || null)).join('')}</div>`;
     }
@@ -81,7 +81,7 @@ function mobileNav(r) {
   if (ataR && state) {
     const sv = isServ();
     const pags = sv ? ['painel', 'itens', 'empenhos', 'historico', 'config'] : ['painel', 'itens', 'empenhos', 'ordens', 'historico', 'config'];
-    const rot = { painel: 'Painel', itens: sv ? 'Serviços' : 'Itens', empenhos: sv ? 'Ordens de serviço' : 'Empenhos', ordens: 'OFs', historico: 'Histórico', config: 'Dados' };
+    const rot = { painel: 'Painel', itens: sv ? 'Serviços' : 'Itens', empenhos: sv ? 'NEs e medições' : 'Empenhos', ordens: 'OFs', historico: 'Histórico', config: 'Dados' };
     at.innerHTML = pags.map(k => `<a href="#${k}" class="${k === r ? 'on' : ''}">${rot[k]}</a>`).join('');
     at.hidden = false;
     const on = $('a.on', at); on && on.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -121,7 +121,7 @@ function render() {
     document.title = `${arpTitulo(a)} · Painel SUBINF/TJRR`;
     $('#btnUndo').disabled = !undoStack.length; $('#btnRedo').disabled = !redoStack.length;
   } else {
-    $('#pageSub').textContent = { home: 'Resumo das atas, demandas e prazos', atas: 'Escolha uma ata para ver o painel, empenhos e ordens de fornecimento', demandas: 'Responsáveis, prazos, checklist e andamento', cronograma: 'Cronograma semanal das demandas', usuarios: '' }[r] || '';
+    $('#pageSub').textContent = { home: 'Resumo das atas, demandas e prazos', atas: 'Escolha uma ata para ver o painel, empenhos e ordens de fornecimento', demandas: 'Responsáveis, prazos, checklist e andamento', cronograma: 'Cronograma semanal das demandas e medições', usuarios: '' }[r] || '';
     document.title = 'Painel SUBINF/TJRR';
   }
   ROUTES[r].r(c);

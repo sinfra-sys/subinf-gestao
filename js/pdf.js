@@ -89,7 +89,6 @@ function parseARP(texto) {
     if (mi >= 0) a.dataAssinatura = `${m[5]}-${String(mi + 1).padStart(2, '0')}-${m[3].padStart(2, '0')}`;
   }
   if ((m = /Procedimento Administrativo\s*n?\.?\s*[º°o]?\s*([\d.\-]{10,})/i.exec(flat) || /SEI\s+([\d]{7}-[\d.\-]+)/.exec(flat))) a.processo = m[1].replace(/\.$/, '');
-  if ((m = /Preg[ãa]o\s+Eletr[ôo]nico\s*n?\.?\s*[º°o]?\s*(\d+\s*\/\s*\d{4})/i.exec(flat))) a.pregao = m[1].replace(/\s/g, '');
   if ((m = /^\s*O\s+(.+?)\s*,\s*com sede/im.exec(texto) || /\bO\s+([A-ZÇÃÁÉÍÓÚÂÊÔ ]{10,80}?)\s*,\s*com sede/.exec(flat))) a.orgao = m[1].trim().toLowerCase().split(/\s+/).map((w, i) => i && /^(de|do|da|dos|das|e)$/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
   if ((m = /DO OBJETO\s*1\.1\.?\s*(.+?)(?:\s*,?\s*conforme\s+Termo|\s+2\.\s*DAS)/i.exec(flat))) {
     let o = m[1].replace(/^r\s?egistro de pre[çc]os para (a )?(eventual )?/i, '').replace(/[.,;\s]+$/, '');
@@ -224,8 +223,9 @@ async function importarPdfArquivo(file, tipo = null) {
   if (tipo === 'ne') {
     const r = parseNE(lido.texto);
     av.push(...r.avisos, `ARP identificada: ${s.ata.numero}${s.ata.fornecedor ? ' — ' + s.ata.fornecedor : ''}.`);
+    if (isServ(s)) { openAta(s.ataId, 'empenhos'); osForm(null, { numero: r.numero, data: r.data, valor: r.valorPdf, processo: r.processo, avisos: av }); return; }
     if (!linhas.length) av.push('Não reconheci as linhas de itens; preencha as quantidades.');
-    const quantidades = withState(s, () => casarItens(s, linhas, av));
+    const quantidades = isServ(s) ? {} : withState(s, () => casarItens(s, linhas, av));
     if (r.numero && s.empenhos.some(e => norm(e.numero) === norm(r.numero))) av.unshift(`A NE ${r.numero} já está cadastrada nesta ARP.`);
     openAta(s.ataId, 'empenhos');
     empenhoForm(null, { ...r, quantidades, avisos: av });

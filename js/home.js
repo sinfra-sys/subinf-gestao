@@ -52,7 +52,7 @@ function renderHome() {
       ${gmailCard()}
       <div class="card s6"><div class="card-head"><div><h3>Saldo das atas</h3><p>Valor registrado: ${fm(T.vc)} · executado ${fm(T.vx)} · saldo livre ${fm(T.vl)}</p></div>${legendaAtas}</div><div class="bars">${barrasAtas(lin)}</div></div>
       <div class="card s6"><div class="card-head"><div><h3>Demandas</h3><p>${R.ab.length} aberta(s) · ${R.concMes} concluída(s) no mês</p></div></div>${ch.stack}<div class="section-title" style="margin:20px 0 10px">% concluído por responsável</div><div class="bars">${ch.resp}</div></div>
-      <div class="card s12"><div class="card-head"><div><h3>Cronograma das demandas abertas</h3><p>Semanas de cada demanda — clique em uma demanda para abrir</p></div><a class="btn sm" href="#cronograma">Ver completo</a></div>${ganttHtml(abertasGantt)}</div>
+      <div class="card s12"><div class="card-head"><div><h3>Cronograma do que está em aberto</h3><p>Demandas e medições dos contratos — clique em uma linha para abrir</p></div><a class="btn sm" href="#cronograma">Ver completo</a></div>${ganttHtml(abertasGantt, { grupos: medGrupos({ abertas: true }) })}</div>
     </div>`;
   ganttRolar();
 }
@@ -75,10 +75,10 @@ function tvBarDem(d) {
 }
 const tvCol = (titulo, ic0, linhas, vazio, max, total = linhas.length) => `<div class="tv-card tv-col"><h3>${ic(ic0, 26)} ${titulo} <span class="badge">${total}</span></h3>
   ${linhas.length ? linhas.slice(0, max).join('') + (linhas.length > max ? `<div class="muted tv-mais">+${linhas.length - max}</div>` : '') : `<div class="muted tv-vazio">${vazio}</div>`}</div>`;
-/** OFs (ou OS, nas atas de serviços) ainda em aberto, por prazo de entrega/conclusão. */
+/** OFs em aberto (nas atas de serviços: medições não pagas; NE sem medições entra inteira), por prazo. */
 function ofsAbertas(s) {
   return withState(s, () => isServ()
-    ? state.servicos.filter(o => o.status !== 'concluida' && o.status !== 'cancelada' && !o.arquivada).map(o => ({ n: 'OS ' + o.numero, prazo: o.conclusao }))
+    ? state.servicos.filter(o => o.status !== 'concluida' && o.status !== 'cancelada' && !o.arquivada).flatMap(o => o.medicoes.length ? o.medicoes.filter(m => m.status === 'prevista' || m.status === 'andamento').map(m => ({ n: `${osTitulo(o)} · ${medNome(o, m)}`, prazo: m.prazo })) : [{ n: osTitulo(o), prazo: o.conclusao }])
     : state.ordens.filter(o => o.status === 'emitida' && !ofArq(o)).map(o => ({ n: 'OF ' + o.numero, prazo: o.prazo })))
     .sort((a, b) => (a.prazo || '9999').localeCompare(b.prazo || '9999'));
 }
@@ -120,6 +120,11 @@ function tvSlides() {
     slides.push({ t: 'Demandas', h: `<div class="tv-card">${ch.stack}</div><div class="tv-card" style="margin-top:22px"><h3 style="margin:0 0 14px">% concluído por responsável</h3><div class="bars">${ch.resp}</div></div>` });
     if (ab.length) slides.push({ t: 'Cronograma geral das demandas', h: `<div class="tv-card">${ganttHtml(ab, { compacto: true })}</div>` });
   }
+  // cronograma das medições: uma tela por contrato de serviço (até 12 medições em aberto)
+  medGrupos({ abertas: true }).forEach(g => {
+    const l = g.itens.sort((a, b) => (a.fim || '').localeCompare(b.fim || ''));
+    slides.push({ t: 'Cronograma das medições', sub: g.nome.replace('Medições · ', ''), h: `<div class="tv-card">${ganttHtml([], { compacto: true, grupos: [{ nome: g.nome, itens: l.slice(0, 12) }] })}${l.length > 12 ? `<div class="muted tv-mais">+${l.length - 12}</div>` : ''}</div>` });
+  });
   // 4) uma tela por equipe (setor): contratos e demandas da equipe
   const setores = [...Store.setores()];
   [...lin.flatMap(({ s }) => s.ata.setores || []), ...demList().flatMap(d => d.setores)].forEach(g => { if (!setores.includes(g)) setores.push(g); });
@@ -129,14 +134,14 @@ function tvSlides() {
     const ids = new Set(la.map(({ s }) => s.ataId)), alG = al.filter(u => u.tipo === 'demanda' ? da.some(d => d.id === u.id) : ids.has(u.ataId)).length;
     const atr = da.filter(demAtrasada).length, conc = ds.filter(d => d.status === 'concluida' && (d.concluidaEm || '').startsWith(ano)).length;
     const ofs = la.reduce((n, { s }) => n + ofsAbertas(s).length, 0);
-    slides.push({ t: /^(equipe|setor)\b/i.test(g) ? g : `Equipe: ${g}`, h: `<div class="tv-grid4 tv-kpis-eq">${big('Contratos ativos', la.length, `${ofs} OF/OS em aberto`)}${big('Demandas abertas', da.length, atr ? `${atr} atrasada(s)` : 'nenhuma atrasada', atr ? 'bad' : '')}${big('Concluídas no ano', conc, 'demandas da equipe', 'good')}${big('Alertas urgentes', alG, alG ? 'precisam de atenção' : 'tudo em ordem', alG ? 'bad' : 'good')}</div>
+    slides.push({ t: /^(equipe|setor)\b/i.test(g) ? g : `Equipe: ${g}`, h: `<div class="tv-grid4 tv-kpis-eq">${big('Contratos ativos', la.length, `${ofs} OF/medição em aberto`)}${big('Demandas abertas', da.length, atr ? `${atr} atrasada(s)` : 'nenhuma atrasada', atr ? 'bad' : '')}${big('Concluídas no ano', conc, 'demandas da equipe', 'good')}${big('Alertas urgentes', alG, alG ? 'precisam de atenção' : 'tudo em ordem', alG ? 'bad' : 'good')}</div>
       <div class="tv-2col">${tvCol('Contratos', 'atas', la.map(({ s, c }) => tvBarAta(s, c)), 'Nenhuma ata da equipe', 6)}${tvCol('Demandas abertas', 'demandas', da.map(tvBarDem), 'Nenhuma demanda aberta', 6)}</div>` });
   });
   // 5) OFs abertas por contrato, em ordem de vencimento
   const comOF = lin.map(({ s }) => ({ s, l: ofsAbertas(s) })).filter(x => x.l.length);
   const chipPrazo = pz => { if (!pz) return '<span class="chip">sem prazo</span>'; const x = daysUntil(pz); return `<span class="chip ${x < 0 ? 'bad' : x <= 7 ? 'warn' : 'good'}">${fmtDate(pz)} · ${x < 0 ? `${-x}d atraso` : x === 0 ? 'hoje' : `${x}d`}</span>`; };
-  for (let i = 0; i < comOF.length; i += 4) slides.push({ t: `Ordens de fornecimento/serviço abertas${comOF.length > 4 ? ` (${i / 4 + 1}/${Math.ceil(comOF.length / 4)})` : ''}`, sub: 'Por contrato, em ordem de vencimento', h: `<div class="tv-2col tv-ofs">${comOF.slice(i, i + 4).map(({ s, l }) => `<div class="tv-card"><h3>${esc(arpTitulo(s.ata))} <span class="muted">${esc(s.ata.fornecedor || s.ata.objeto || '')}</span></h3>
-      ${l.slice(0, 6).map(o => `<div class="tv-of"><b>${esc(o.n)}</b>${chipPrazo(o.prazo)}</div>`).join('')}${l.length > 6 ? `<div class="muted tv-mais">+${l.length - 6} ordem(ns)</div>` : ''}</div>`).join('')}</div>` });
+  for (let i = 0; i < comOF.length; i += 4) slides.push({ t: `OFs e medições abertas${comOF.length > 4 ? ` (${i / 4 + 1}/${Math.ceil(comOF.length / 4)})` : ''}`, sub: 'Por contrato, em ordem de vencimento', h: `<div class="tv-2col tv-ofs">${comOF.slice(i, i + 4).map(({ s, l }) => `<div class="tv-card"><h3>${esc(arpTitulo(s.ata))} <span class="muted">${esc(s.ata.fornecedor || s.ata.objeto || '')}</span></h3>
+      ${l.slice(0, 6).map(o => `<div class="tv-of"><b>${esc(o.n)}</b>${chipPrazo(o.prazo)}</div>`).join('')}${l.length > 6 ? `<div class="muted tv-mais">+${l.length - 6}</div>` : ''}</div>`).join('')}</div>` });
   if (Gmail.configurado() && Gmail.ligado()) slides.push({ t: 'Caixa de entrada', h: gmailCard(true) });
   return slides;
 }

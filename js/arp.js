@@ -100,7 +100,7 @@ function setorFiltro(id, val) {
 }
 const passaSetor = (arr, f) => !f || (f === '-' ? !(arr || []).length : (arr || []).includes(f));
 
-const DEFAULT_ATA = { nome: '', setores: [], numero: '', objeto: '', orgao: '', fornecedor: '', cnpj: '', endereco: '', representante: '', telefone: '', email: '', processo: '', pregao: '', dataAssinatura: '', prazoEntrega: '', vigenciaInicio: '', vigenciaFim: '', alertaPct: 20, alertaDias: 60, arquivada: false };
+const DEFAULT_ATA = { nome: '', setores: [], numero: '', objeto: '', orgao: '', fornecedor: '', cnpj: '', endereco: '', representante: '', telefone: '', email: '', processo: '', dataAssinatura: '', prazoEntrega: '', vigenciaInicio: '', vigenciaFim: '', alertaPct: 20, alertaDias: 60, arquivada: false };
 /** Título da ata: ARP + nome + número (ex.: ARP Persianas 08/2026). */
 const arpTitulo = a => 'ARP ' + (a && a.nome ? a.nome.trim() + ' ' : '') + (a ? a.numero : '');
 const STATUS = { emitida: 'Emitida', entregue: 'Entregue', paga: 'Paga / liquidada' };
@@ -825,7 +825,6 @@ function novaAtaForm(pre = null) {
         ${f('nNum', 'Número da ARP *', pa.numero, `placeholder="ex.: 12/${new Date().getFullYear()}"`)}
         ${f('nAss', 'Data da ata', pa.dataAssinatura, 'type="date"')}
         ${f('nProc', 'Processo (SEI)', pa.processo)}
-        ${f('nPreg', 'Pregão', pa.pregao)}
         ${f('nObj', 'Objeto', pa.objeto, 'placeholder="ex.: Fornecimento de cadeiras"', 'span4')}
         ${f('nForn', 'Fornecedor', pa.fornecedor, '', 'span2')}
         ${f('nCnpj', 'CNPJ', pa.cnpj)}
@@ -919,7 +918,7 @@ function novaAtaForm(pre = null) {
         const v = id => $('#' + id, m).value.trim();
         const itens = rows.filter(r => !isEmpty(r)).map((r, i) => ({ id: i + 1, nome: r.nome.trim() || shortName(r.descricao), descricao: r.descricao.trim(), unidade: r.unidade.trim(), quantidade: r2(parseNum(r.quantidade)), preco: r2(parseNum(r.preco)) }));
         const al = v('nAl');
-        const ns = normalizeState({ ata: { ...DEFAULT_ATA, nome: v('nNome'), setores: lerSetores('nSet', m), numero: v('nNum'), dataAssinatura: v('nAss'), processo: v('nProc'), pregao: v('nPreg'), objeto: v('nObj'), fornecedor: v('nForn'), cnpj: v('nCnpj'), orgao: v('nOrg'), endereco: v('nEnd'), representante: v('nRep'), telefone: v('nTel'), email: v('nMail'), prazoEntrega: v('nPrazo'), vigenciaInicio: v('nIni'), vigenciaFim: v('nFim'), alertaDias: al === '' ? '' : Math.max(0, Math.round(+al)) }, itens, empenhos: [], ordens: [], log: [] });
+        const ns = normalizeState({ ata: { ...DEFAULT_ATA, nome: v('nNome'), setores: lerSetores('nSet', m), numero: v('nNum'), dataAssinatura: v('nAss'), processo: v('nProc'), objeto: v('nObj'), fornecedor: v('nForn'), cnpj: v('nCnpj'), orgao: v('nOrg'), endereco: v('nEnd'), representante: v('nRep'), telefone: v('nTel'), email: v('nMail'), prazoEntrega: v('nPrazo'), vigenciaInicio: v('nIni'), vigenciaFim: v('nFim'), alertaDias: al === '' ? '' : Math.max(0, Math.round(+al)) }, itens, empenhos: [], ordens: [], log: [] });
         closeModal();
         await installAta(ns, { logMsg: `${arpTitulo(ns.ata)} criada${pre ? ' a partir de PDF' : ''} com ${itens.length} item(ns) (${fm(sum(itens, it => it.quantidade * it.preco))})` });
         toast(`${arpTitulo(ns.ata)} criada.`, 'good');
@@ -933,7 +932,7 @@ function novaAtaForm(pre = null) {
 function renderAtas() {
   const lista = atasList();
   const nArq = Object.values(atasMap()).filter(s => s.ata.arquivada).length;
-  const acts = `<button class="btn primary" onclick="novaAtaForm()">${ic('plus', 16)} Nova ata</button><button class="btn" onclick="novaAtaServicosForm()" title="Ata com tabela de serviços (ex.: engenharia): cada OS compõe serviços da tabela">${ic('plus', 16)} Nova ata de serviços</button><button class="btn" onclick="importarPdf('arp')">${ic('pdf', 16)} Cadastrar ARP pelo PDF</button><button class="btn" onclick="pickFile('.xlsx,.json')">${ic('open', 16)} Importar planilha/backup</button>`;
+  const acts = `<button class="btn primary" onclick="novaAtaForm()">${ic('plus', 16)} Nova ata</button><button class="btn" onclick="novaAtaServicosForm()" title="Ata de serviços (ex.: engenharia): ARP › Contrato › NE › Medições">${ic('plus', 16)} Nova ata de serviços</button><button class="btn" onclick="importarPdf('arp')">${ic('pdf', 16)} Cadastrar ARP pelo PDF</button><button class="btn" onclick="pickFile('.xlsx,.json')">${ic('open', 16)} Importar planilha/backup</button>`;
   if (!lista.length && !nArq) {
     $('#view').innerHTML = `<div class="card empty" style="padding:64px 32px"><div class="logo img" style="margin:0 auto 16px;width:60px;height:60px"><img src="icons/icon-192.png" alt="TJRR"></div>
       <b style="font-size:20px">Nenhuma ata cadastrada ainda</b>
@@ -952,7 +951,7 @@ function renderAtas() {
         <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">${a.arquivada ? '<span class="chip">Arquivada</span>' : ''}${cur ? `<span class="chip info">${ic('check', 12)} Aberta</span>` : ''}${vi ? `<span class="chip ${vi.cls}">${ic('cal', 12)} ${vi.txt}</span>` : '<span class="chip warn">sem validade</span>'}</div></div>
       <div class="vals"><div><small>${isServ(s) ? 'Valor global' : 'Valor registrado'}</small><b>${fm(T.vc)}</b></div><div><small>${isServ(s) ? 'Autorizado em OS' : 'Empenhado'}</small><b>${fm(T.ve)}</b></div><div><small>${isServ(s) ? 'Saldo p/ contratação' : 'Saldo livre'}</small><b>${fm(T.vl)}</b></div></div>
       <div class="progress" data-tip="${esc(`${fp(pct)} da ata empenhado`)}"><i style="width:${Math.min(100, pct * 100)}%;background:var(--c-emp)"></i></div>
-      <div class="meta" style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink-2);margin-top:8px"><span>${isServ(s) ? `Serviços por composição · ${s.servicos.length} OS` : `${s.itens.length} itens · ${s.empenhos.length} NE · ${s.ordens.length} OF`}</span><span>${fp(pct)} ${isServ(s) ? 'autorizado' : 'empenhado'}</span></div>
+      <div class="meta" style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink-2);margin-top:8px"><span>${isServ(s) ? `Serviços · ${s.servicos.length} NE · ${sum(s.servicos, o => o.medicoes.length)} medições` : `${s.itens.length} itens · ${s.empenhos.length} NE · ${s.ordens.length} OF`}</span><span>${fp(pct)} empenhado</span></div>
       <div class="of-chips">${alertas ? `<span class="chip bad">${ic('alert', 12)} ${alertas} alerta(s) urgente(s)</span>` : '<span class="chip good">' + ic('check', 12) + ' sem alertas urgentes</span>'}${s.updatedBy ? `<span class="chip" title="Última alteração">${ic('historico', 12)} ${esc(Store.nomeDe(s.updatedBy))} · ${new Date(s.updatedAt).toLocaleDateString('pt-BR')}</span>` : ''}</div>
       <div class="acts"><button class="btn sm primary" onclick="openAta('${id}')">${ic('open', 14)} ${cur ? 'Ir para o painel' : 'Abrir'}</button>
         ${a.arquivada ? `<button class="btn sm" onclick="arquivarAta('${id}',false)">Desarquivar</button>${Store.isAdmin() ? `<button class="btn sm danger" onclick="excluirAta('${id}')">${ic('trash', 14)} Excluir</button>` : ''}` : `<button class="btn sm ghost" style="margin-left:auto" onclick="arquivarAta('${id}')">${ic('archive', 14)} Arquivar</button>`}</div>
@@ -960,7 +959,7 @@ function renderAtas() {
   };
   // filtro por texto e setor; agrupamento por setor (ata com vários setores aparece em cada um)
   const q = norm2(ui.ataSearch.trim());
-  const filtradas = lista.filter(s => passaSetor(s.ata.setores, ui.ataSetor) && (!q || norm2(`${arpTitulo(s.ata)} ${s.ata.objeto} ${s.ata.fornecedor} ${s.ata.processo} ${s.ata.pregao} ${(s.ata.setores || []).join(' ')} ${s.itens.map(i => i.nome).join(' ')}`).includes(q)));
+  const filtradas = lista.filter(s => passaSetor(s.ata.setores, ui.ataSetor) && (!q || norm2(`${arpTitulo(s.ata)} ${s.ata.objeto} ${s.ata.fornecedor} ${s.ata.processo} ${(s.ata.setores || []).join(' ')} ${s.itens.map(i => i.nome).join(' ')}`).includes(q)));
   const grupos = ataGrupos(filtradas, ui.ataSetor);
   const cards = grupos.map(([g, ss]) => `<div class="setor-grupo"><div class="section-title">${ic('users', 14)} ${esc(g)} <span class="badge">${ss.length}</span></div><div class="emp-cards">${ss.map(card).join('')}</div></div>`).join('')
     || `<div class="card empty"><b>${lista.length ? 'Nenhuma ata encontrada' : 'Todas as atas estão arquivadas'}</b>${lista.length ? 'Ajuste a busca ou o filtro de setor.' : ''}</div>`;
@@ -1242,7 +1241,7 @@ function renderConfig() {
       <div class="card s8"><div class="card-head"><div><h3>Dados da ata</h3><p>Usados no cabeçalho, nos alertas e na impressão das OFs</p></div></div>
         <div class="form-grid">
           <label class="field span4"><span>Setor(es)</span>${setorPicker('aSet', a.setores || [])}</label>
-          ${f('aNome', 'Nome da ata', a.nome, 'text', '', 'placeholder="ex.: Persianas"')}${f('aNum', 'Número da ARP', a.numero)}${f('aAss', 'Data da ata', a.dataAssinatura, 'date')}${f('aProc', 'Processo (SEI)', a.processo)}${f('aPreg', 'Pregão', a.pregao)}
+          ${f('aNome', 'Nome da ata', a.nome, 'text', '', 'placeholder="ex.: Persianas"')}${f('aNum', 'Número da ARP', a.numero)}${f('aAss', 'Data da ata', a.dataAssinatura, 'date')}${f('aProc', 'Processo (SEI)', a.processo)}
           ${f('aObj', 'Objeto', a.objeto, 'text', 'span4')}
           ${f('aOrg', 'Órgão gerenciador', a.orgao, 'text', 'span2')}${f('aForn', 'Fornecedor', a.fornecedor)}${f('aCnpj', 'CNPJ', a.cnpj)}
           ${f('aEnd', 'Endereço do fornecedor', a.endereco, 'text', 'span2')}${f('aRep', 'Representante', a.representante)}${f('aTel', 'Telefone', a.telefone)}
@@ -1272,7 +1271,7 @@ function renderConfig() {
     if (!v('aNum')) { toast('Informe o número da ARP.', 'bad'); return; }
     if (atasList(true).some(s => s.ataId !== state.ataId && norm(s.ata.numero) === norm(v('aNum')))) { toast(`Já existe a ARP ${v('aNum')}.`, 'bad'); return; }
     if (v('aIni') && v('aFim') && v('aFim') < v('aIni')) { toast('O fim da vigência é anterior ao início.', 'bad'); return; }
-    commit('Dados da ata atualizados', s => Object.assign(s.ata, { nome: v('aNome'), setores: lerSetores('aSet'), numero: v('aNum'), dataAssinatura: v('aAss'), processo: v('aProc'), pregao: v('aPreg'), objeto: v('aObj'), orgao: v('aOrg'), fornecedor: v('aForn'), cnpj: v('aCnpj'), endereco: v('aEnd'), representante: v('aRep'), telefone: v('aTel'), email: v('aMail'), prazoEntrega: v('aPrazo'), vigenciaInicio: v('aIni'), vigenciaFim: v('aFim'), alertaDias: al === '' ? '' : Math.max(0, Math.round(+al)), alertaPct: isNaN(pct) ? 20 : pct }));
+    commit('Dados da ata atualizados', s => Object.assign(s.ata, { nome: v('aNome'), setores: lerSetores('aSet'), numero: v('aNum'), dataAssinatura: v('aAss'), processo: v('aProc'), objeto: v('aObj'), orgao: v('aOrg'), fornecedor: v('aForn'), cnpj: v('aCnpj'), endereco: v('aEnd'), representante: v('aRep'), telefone: v('aTel'), email: v('aMail'), prazoEntrega: v('aPrazo'), vigenciaInicio: v('aIni'), vigenciaFim: v('aFim'), alertaDias: al === '' ? '' : Math.max(0, Math.round(+al)), alertaPct: isNaN(pct) ? 20 : pct }));
     toast('Dados da ata salvos.', 'good');
   };
 }

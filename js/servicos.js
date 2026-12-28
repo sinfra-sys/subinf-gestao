@@ -8,7 +8,8 @@
      ordem de serviço (OS). A OS usa todo o valor da NE de uma vez.
    • Medições: etapas a executar dentro da NE, com início, prazo e valor.
      Situações: prevista → em execução → medida → paga.
-     Pago = soma das medições pagas. Aparecem no Cronograma, em grupo.
+     Cada uma tem o valor previsto e o executado (% = executado/previsto).
+     Pago = soma do executado nas medições pagas.
    • Composição (opcional): serviços da TABELA (Anexo II) com quantidades,
      usada na OS exportada para o SEI e para conferir o valor da NE.
    • Termos de recebimento provisório (+15 dias) e definitivo (+60 dias).
@@ -29,6 +30,8 @@ function normMed(m) {
   return {
     id: m.id || uid(), descricao: String(m.descricao || ''), inicio: m.inicio || '', prazo: m.prazo || '', valor: r2(m.valor),
     status: MED_STATUS[m.status] ? m.status : 'prevista', medidaEm: m.medidaEm || '', pagaEm: m.pagaEm || '', fatura: String(m.fatura || ''),
+    // registros anteriores não tinham o executado: medida ou paga conta como 100%
+    executado: r2(m.executado ?? (m.status === 'medida' || m.status === 'paga' ? m.valor : 0)),
   };
 }
 function normOS(o) {
@@ -68,8 +71,9 @@ const osComposicao = o => r2(sum(o.itens, linhaTotal));
 const osEmpenhado = o => r2(sum(o.empenhos, 'valor'));
 /** Valor: a OS usa todo o empenho; sem valor de NE informado, vale a composição. */
 const osValor = o => osEmpenhado(o) || osComposicao(o);
-const osMedido = o => r2(sum(o.medicoes.filter(m => m.status === 'medida' || m.status === 'paga'), 'valor'));
-const osPago = o => r2(sum(o.medicoes.filter(m => m.status === 'paga'), 'valor'));
+const osExec = o => r2(sum(o.medicoes, 'executado'));
+/** Paga-se o que foi efetivamente executado, não o previsto. */
+const osPago = o => r2(sum(o.medicoes.filter(m => m.status === 'paga'), 'executado'));
 const osConta = o => o.status !== 'cancelada';
 const tpLim = o => o.tpLimite || addDias(o.conclusao, TERMO_DIAS.provisorio);
 const tdLim = o => o.tdLimite || addDias(o.conclusao, TERMO_DIAS.definitivo);
@@ -82,16 +86,25 @@ const contratoNome = a => a.contrato ? `Contrato ${a.contrato}` : 'Contrato sem 
 const medNome = (o, m) => m.descricao || `Medição ${o.medicoes.findIndex(x => x.id === m.id) + 1}`;
 /** Falta executar/medir e o prazo passou. */
 const medAtrasada = m => (m.status === 'prevista' || m.status === 'andamento') && !!m.prazo && daysUntil(m.prazo) < 0;
-/** Muda a situação e preenche a data de hoje quando a medição é medida ou paga. */
+const medFeita = m => m.status === 'medida' || m.status === 'paga';
+/** Fração executada do valor previsto (null quando não há valor previsto). */
+const medFrac = m => m.valor ? m.executado / m.valor : null;
+const medPct = m => m.valor ? fp(medFrac(m)) : '—';
+/** Muda a situação; ao medir ou pagar, preenche a data de hoje e sugere 100% executado. */
 function medMudar(m, st) {
+  const era = medFeita(m);
   m.status = st;
+  if (medFeita(m) && !era && !m.executado) m.executado = m.valor;
+  if (era && !medFeita(m) && m.executado === m.valor) m.executado = 0;
   if (st === 'medida' && !m.medidaEm) m.medidaEm = todayISO();
   if (st === 'paga' && !m.pagaEm) m.pagaEm = todayISO();
 }
 const medDataK = m => m.status === 'paga' ? 'pagaEm' : 'medidaEm';
 function setMedStatus(osId, medId, st) {
   const o = state.servicos.find(x => x.id === osId), m = o && o.medicoes.find(x => x.id === medId); if (!m) return;
-  commit(`${osTitulo(o)} · ${medNome(o, m)}: ${MED_STATUS[st]}`, s => medMudar(s.servicos.find(x => x.id === osId).medicoes.find(x => x.id === medId), st));
+  const auto = !medFeita(m) && (st === 'medida' || st === 'paga') && !m.executado && m.valor, nome = medNome(o, m);
+  commit(`${osTitulo(o)} · ${nome}: ${MED_STATUS[st]}`, s => medMudar(s.servicos.find(x => x.id === osId).medicoes.find(x => x.id === medId), st));
+  if (auto) toast(`${nome}: executado preenchido com 100% (${fm(m.valor)}).`, 'good', { label: 'Ajustar valor', fn: () => osForm(osId) });
 }
 /** Abre a NE da medição sem sair da tela atual (usado no cronograma). */
 function abrirNE(ataId, osId) {
@@ -107,8 +120,8 @@ function medGrupos({ filtro = () => true, abertas = false, atas = atasList() } =
       const fim = m.prazo || m.pagaEm || m.medidaEm, atr = medAtrasada(m) && !o.arquivada, nome = medNome(o, m);
       itens.push({
         ini: m.inicio || fim, fim: fim || m.inicio, titulo: nome, sub: `${osTitulo(o)} · ${fm(m.valor)}`, cor: atr ? 'var(--bad)' : DEM_COR[MED_DEM[m.status]],
-        p: m.status === 'medida' || m.status === 'paga' ? 1 : 0, rot: atr ? 'Atrasada' : MED_STATUS[m.status], click: `abrirNE('${s.ataId}','${o.id}')`,
-        tip: `<b class="t">${esc(nome)}</b>${tipRow('', 'NE', esc(osTitulo(o)))}${tipRow('', 'Serviço', esc(o.descricao.slice(0, 80)))}${tipRow('', 'Período', `${fmtDate(m.inicio)} → ${fmtDate(m.prazo)}`)}${tipRow('', 'Valor', fm(m.valor))}${tipRow('', 'Situação', atr ? 'Atrasada' : MED_STATUS[m.status])}`,
+        p: Math.min(1, medFrac(m) ?? (medFeita(m) ? 1 : 0)), rot: `${atr ? 'Atrasada' : MED_STATUS[m.status]}${m.executado && m.valor ? ` · ${medPct(m)}` : ''}`, click: `abrirNE('${s.ataId}','${o.id}')`,
+        tip: `<b class="t">${esc(nome)}</b>${tipRow('', 'NE', esc(osTitulo(o)))}${tipRow('', 'Serviço', esc(o.descricao.slice(0, 80)))}${tipRow('', 'Período', `${fmtDate(m.inicio)} → ${fmtDate(m.prazo)}`)}${tipRow('', 'Valor previsto', fm(m.valor))}${tipRow('', 'Executado', `${fm(m.executado)} (${medPct(m)})`)}${tipRow('', 'Situação', atr ? 'Atrasada' : MED_STATUS[m.status])}`,
       });
     }));
     return { nome: `Medições · ${contratoNome(a)} · ${arpTitulo(a)}`, itens };
@@ -243,23 +256,23 @@ const termoTxt = (lim, data) => data ? `<span class="chip good" style="padding:1
 /** Medições de uma NE (linha interna da tabela), com a situação editável. */
 function medTabela(o) {
   if (!o.medicoes.length) return `<div class="med-vazio">Nenhuma medição cadastrada. <button type="button" class="btn sm" onclick="osForm('${o.id}')">${ic('plus', 13)} Medições</button></div>`;
-  return `<table class="med-tbl"><thead><tr><th>Medição</th><th>Início</th><th>Prazo</th><th class="num">Valor</th><th>Situação</th><th>Medida / paga em</th><th>Fatura</th></tr></thead><tbody>${o.medicoes.map(m => {
+  return `<table class="med-tbl"><thead><tr><th>Medição</th><th>Início</th><th>Prazo</th><th class="num">Valor previsto</th><th class="num">Executado</th><th class="num">% exec.</th><th>Situação</th><th>Medida / paga em</th><th>Fatura</th></tr></thead><tbody>${o.medicoes.map(m => {
     const x = m.prazo && (m.status === 'prevista' || m.status === 'andamento') && !o.arquivada ? daysUntil(m.prazo) : null;
-    return `<tr><td>${esc(medNome(o, m))}</td><td>${fmtDate(m.inicio)}</td><td>${fmtDate(m.prazo)}${x != null ? ` <span class="${x < 0 ? 'med-atr' : 'muted'}">${x < 0 ? `${-x}d atraso` : x === 0 ? 'hoje' : `${x}d`}</span>` : ''}</td><td class="num">${fm(m.valor)}</td>
+    return `<tr><td>${esc(medNome(o, m))}</td><td>${fmtDate(m.inicio)}</td><td>${fmtDate(m.prazo)}${x != null ? ` <span class="${x < 0 ? 'med-atr' : 'muted'}">${x < 0 ? `${-x}d atraso` : x === 0 ? 'hoje' : `${x}d`}</span>` : ''}</td><td class="num">${fm(m.valor)}</td><td class="num">${fm(m.executado)}</td><td class="num ${m.executado > m.valor + 0.005 ? 'med-falta' : ''}">${medPct(m)}</td>
       <td><select class="inline" style="background:${DEM_COR[MED_DEM[m.status]]}22" onchange="setMedStatus('${o.id}','${m.id}',this.value)">${Object.entries(MED_STATUS).map(([k, v]) => `<option value="${k}" ${m.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
       <td>${m.status === 'medida' || m.status === 'paga' ? fmtDate(m[medDataK(m)]) : '—'}</td><td>${esc(m.fatura) || '—'}</td></tr>`;
-  }).join('')}</tbody></table>`;
+  }).join('')}</tbody><tfoot><tr><td colspan="3">Total</td><td class="num">${fm(sum(o.medicoes, 'valor'))}</td><td class="num">${fm(osExec(o))}</td><td class="num">${sum(o.medicoes, 'valor') ? fp(osExec(o) / sum(o.medicoes, 'valor')) : '—'}</td><td colspan="3"></td></tr></tfoot></table>`;
 }
 function osTabela(lista, acoes) {
   const nCol = acoes ? 9 : 7;
   return `<div class="table-wrap"><table class="tbl os-tbl"><thead><tr><th>NE</th><th>Serviço</th><th class="num">Valor da NE</th><th>Medições</th><th class="num">A pagar</th><th>Conclusão</th>${acoes ? '<th>Termos</th>' : ''}<th>Situação</th>${acoes ? '<th></th>' : ''}</tr></thead><tbody>
     ${lista.map(o => {
-      const v = osValor(o), pg = osPago(o), md = osMedido(o), dc = o.conclusao && o.status !== 'concluida' && osConta(o) && !o.arquivada ? daysUntil(o.conclusao) : null;
-      const arq = o.arquivada || !osConta(o) ? 'arq' : '', nM = o.medicoes.filter(m => m.status === 'medida' || m.status === 'paga').length;
+      const v = osValor(o), pg = osPago(o), ex = osExec(o), dc = o.conclusao && o.status !== 'concluida' && osConta(o) && !o.arquivada ? daysUntil(o.conclusao) : null;
+      const arq = o.arquivada || !osConta(o) ? 'arq' : '', nM = o.medicoes.filter(medFeita).length;
       return `<tr class="${arq}" style="cursor:pointer" onclick="if(!event.target.closest('button'))osForm('${o.id}')"><td style="white-space:nowrap"><b>${esc(osNEs(o).join(', ') || 'sem número')}</b>${o.numero ? `<small>OS ${esc(o.numero)}</small>` : ''}</td>
         <td style="min-width:150px">${esc(o.descricao || '—')}${o.local ? `<small>${esc(o.local)}</small>` : ''}${o.processo ? `<small>SEI ${esc(o.processo)}</small>` : ''}</td>
         <td class="num"><b>${fm(v)}</b>${o.itens.length && Math.abs(osComposicao(o) - v) > 0.01 ? `<small style="color:var(--warn-ink)">composição ${fm(osComposicao(o))}</small>` : ''}</td>
-        <td style="min-width:110px">${o.medicoes.length ? `${nM} de ${o.medicoes.length}<div class="cell-bar"><i style="width:${Math.min(100, md / (v || 1) * 100)}%;background:var(--good)"></i></div>` : '<span class="muted">—</span>'}</td>
+        <td style="min-width:110px">${o.medicoes.length ? `${nM} de ${o.medicoes.length}<div class="cell-bar"><i style="width:${Math.min(100, ex / (v || 1) * 100)}%;background:var(--good)"></i></div><small>${fp(ex / (v || 1))} executado</small>` : '<span class="muted">—</span>'}</td>
         <td class="num"><b>${fm(r2(v - pg))}</b><small>pago ${fm(pg)}</small></td>
         <td>${fmtDate(o.conclusao)}${dc != null ? `<small style="${dc < 0 ? 'color:var(--bad-ink);font-weight:600' : ''}">${dc < 0 ? daysLabel(dc) : 'faltam ' + daysLabel(dc)}</small>` : ''}</td>
         ${acoes ? `<td class="termos"><div><small>Prov.</small> ${termoTxt(tpLim(o), o.tpData)}</div><div><small>Def.</small> ${termoTxt(tdLim(o), o.tdData)}</div></td>` : ''}<td>${osStatusChip(o)}</td>
@@ -284,7 +297,7 @@ function renderPainelServ(c) {
     <div class="grid kpis">
       ${kpi('Valor global (contrato)', fm(T.vc), `${a.contrato ? 'Contrato ' + esc(a.contrato) : 'ARP de serviços por composição'}`)}
       ${kpi('Empenhado', fm(T.ve), `${fp(T.ve / vc)} do valor · ${c.os.length} NE`, 'var(--c-emp)', T.ve / vc)}
-      ${kpi('Medições pagas', fm(T.vx), `${fp(T.vx / (T.ve || 1))} do empenhado`, 'var(--c-exe)', T.vx / (T.ve || 1))}
+      ${kpi('Medições pagas', fm(T.vx), `${fp(T.vx / (T.ve || 1))} do empenhado · executado ${fm(sum(c.os, osExec))} (${fp(sum(c.os, osExec) / (T.ve || 1))})`, 'var(--c-exe)', T.vx / (T.ve || 1))}
       ${kpi('Saldo a pagar', fm(T.va), 'empenhado − pago')}
       ${kpi('Saldo para contratação', fm(T.vl), `${fp(T.vl / vc)} disponível para novas NEs`, 'var(--good)', T.vl / vc)}
     </div>
@@ -454,11 +467,11 @@ function osForm(id, pre = null) {
         $('#osNE', m).innerHTML = o.empenhos.length > 1 ? `<div class="muted" style="font-size:12.5px;margin:10px 0 6px">Outras NEs neste registro (somam no valor):</div>${o.empenhos.slice(1).map((e, i) => `<div class="med-extra"><b>NE ${esc(e.numero || 'sem número')}</b> ${fmtDate(e.data)} · ${fm(e.valor)} <button type="button" class="icon-btn plain del" data-rm="empenhos:${i + 1}" title="Remover">${ic('x', 14)}</button></div>`).join('')}` : '';
       };
       const drawMed = () => {
-        $('#osMed', m).innerHTML = o.medicoes.length ? `<div class="table-wrap"><table class="tbl os-mini med-form"><thead><tr><th>Etapa / medição</th><th>Início</th><th>Prazo</th><th class="num">Valor (R$)</th><th>Situação</th><th>Medida / paga em</th><th>Fatura</th><th></th></tr></thead><tbody>${o.medicoes.map((r, i) => {
+        $('#osMed', m).innerHTML = o.medicoes.length ? `<div class="table-wrap"><table class="tbl os-mini med-form"><thead><tr><th>Etapa / medição</th><th>Início</th><th>Prazo</th><th class="num">Previsto (R$)</th><th class="num">Executado (R$)</th><th>Situação</th><th>Data · fatura</th><th></th></tr></thead><tbody>${o.medicoes.map((r, i) => {
           const k = medDataK(r), fim = r.status === 'medida' || r.status === 'paga', cp = (c, v, x) => `<input data-arr="medicoes" data-i="${i}" data-c="${c}" value="${esc(v)}" ${x}>`;
-          return `<tr><td style="min-width:190px">${cp('descricao', r.descricao, `placeholder="Medição ${i + 1}" ${inS}`)}</td><td>${cp('inicio', r.inicio, `type="date" ${inS}`)}</td><td>${cp('prazo', r.prazo, `type="date" ${inS}`)}</td><td style="min-width:120px">${cp('valor', fmtIn(r.valor), `placeholder="0,00" ${inN}`)}</td>
+          return `<tr><td style="min-width:134px">${cp('descricao', r.descricao, `placeholder="Medição ${i + 1}" ${inS}`)}</td><td>${cp('inicio', r.inicio, `type="date" ${inS}`)}</td><td>${cp('prazo', r.prazo, `type="date" ${inS}`)}</td><td style="min-width:105px">${cp('valor', fmtIn(r.valor), `placeholder="0,00" ${inN}`)}</td><td style="min-width:105px">${cp('executado', fmtIn(r.executado), `placeholder="0,00" ${inN}`)}<small class="m-pct"><span>${medPct(r)}</span> do previsto</small></td>
             <td style="min-width:120px"><select data-arr="medicoes" data-i="${i}" data-c="status" ${inS}>${Object.entries(MED_STATUS).map(([s, v]) => `<option value="${s}" ${r.status === s ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
-            <td>${fim ? cp(k, r[k], `type="date" ${inS}`) : '<span class="muted">—</span>'}</td><td style="min-width:90px">${cp('fatura', r.fatura, `placeholder="nº" ${inS}`)}</td>
+            <td>${fim ? cp(k, r[k], `type="date" ${inS}`) : '' }${cp('fatura', r.fatura, `placeholder="nº da fatura" size="8" ${inS}`)}</td>
             <td class="actions" style="width:40px"><button type="button" class="icon-btn plain del" data-rm="medicoes:${i}" title="Remover medição">${ic('x', 14)}</button></td></tr>`;
         }).join('')}</tbody></table></div>` : '<div class="muted" style="font-size:12.5px">Cadastre as etapas a executar nesta NE, com prazo e valor. Elas aparecem no Cronograma.</div>';
       };
@@ -485,14 +498,16 @@ function osForm(id, pre = null) {
         if (!o.descricao.trim()) errs.push('Descreva o serviço.');
         if (o.inicio && o.conclusao && o.conclusao < o.inicio) errs.push('A conclusão não pode ser antes do início.');
         o.medicoes.forEach((r, i) => { if (r.inicio && r.prazo && r.prazo < r.inicio) errs.push(`${r.descricao || `Medição ${i + 1}`}: o prazo é anterior ao início.`); });
-        if (o.medicoes.some(r => r.valor < 0) || o.itens.some(l => l.qtd < 0)) errs.push('Há valor ou quantidade negativa.');
+        if (o.medicoes.some(r => r.valor < 0 || r.executado < 0) || o.itens.some(l => l.qtd < 0)) errs.push('Há valor ou quantidade negativa.');
         if (v && sm > v + 0.005) errs.push(`As medições somam ${fm(sm)}, acima do valor da NE em ${fm(r2(sm - v))}.`);
+        const ex = osExec(o);
+        if (v && ex > v + 0.005) errs.push(`O executado soma ${fm(ex)}, acima do valor da NE em ${fm(r2(ex - v))}.`);
         const livre = r2(calc().T.vl + (o0 && osConta(o0) ? osValor(o0) : 0) - (osConta(o) ? v : 0));
         if (a.valorGlobal && livre < -0.005) errs.push(`Ultrapassa o saldo para contratação em ${fm(-livre)}.`);
         $('#osTot', m).textContent = fm(v);
         $('#osTotSub', m).textContent = o.itens.length && Math.abs(cp - v) > 0.01 ? `composição ${fm(cp)} (diferença ${fm(r2(cp - v))})` : '';
         const falta = r2(v - sm), fora = o.conclusao && o.medicoes.some(r => r.prazo > o.conclusao);
-        $('#medSoma', m).innerHTML = o.medicoes.length ? `Medições: <b>${fm(sm)}</b> de ${fm(v)}${falta > 0.005 ? ` · <span class="med-falta">falta distribuir ${fm(falta)}</span>` : ''}${fora ? ' · <span class="med-falta">há medição com prazo depois da conclusão da OS</span>' : ''}` : '';
+        $('#medSoma', m).innerHTML = o.medicoes.length ? `Previsto: <b>${fm(sm)}</b> de ${fm(v)} · Executado: <b>${fm(ex)}</b> (${fp(ex / (v || 1))} da NE)${falta > 0.005 ? ` · <span class="med-falta">falta distribuir ${fm(falta)}</span>` : ''}${fora ? ' · <span class="med-falta">há medição com prazo depois da conclusão da OS</span>' : ''}` : '';
         $('#tpAuto', m).textContent = o.conclusao && !o.tpLimite ? `automático: ${fmtDate(addDias(o.conclusao, TERMO_DIAS.provisorio))} (conclusão + ${TERMO_DIAS.provisorio} dias)` : '';
         $('#tdAuto', m).textContent = o.conclusao && !o.tdLimite ? `automático: ${fmtDate(addDias(o.conclusao, TERMO_DIAS.definitivo))} (conclusão + ${TERMO_DIAS.definitivo} dias)` : '';
         $('#osErr', m).innerHTML = errs.map(x => `<li>${esc(x)}</li>`).join('');
@@ -507,7 +522,13 @@ function osForm(id, pre = null) {
         if (t.dataset.arr) {
           const r = o[t.dataset.arr][+t.dataset.i], c = t.dataset.c;
           if (c === 'status') { medMudar(r, t.value); drawMed(); }
-          else r[c] = ['valor', 'qtd', 'p'].includes(c) ? r2(parseNum(t.value)) : t.value;
+          else {
+            const igual = c === 'valor' && medFeita(r) && r.executado === r.valor;
+            r[c] = ['valor', 'executado', 'qtd', 'p'].includes(c) ? r2(parseNum(t.value)) : t.value;
+            // medição já feita com 100%: o executado acompanha a correção do valor previsto
+            if (igual) { r.executado = r.valor; $('[data-c="executado"]', t.closest('tr')).value = fmtIn(r.valor); }
+            if (c === 'valor' || c === 'executado') $('.m-pct span', t.closest('tr')).textContent = medPct(r);
+          }
           if (t.dataset.arr === 'itens') { const tr = t.closest('tr'); $('.l-tot', tr).innerHTML = `<b>${fm(linhaTotal(r))}</b>`; }
         }
         upd();
@@ -624,8 +645,8 @@ function exportCsvServ() {
   row(arpTitulo(a)); row('Contrato', a.contrato, 'Valor global', num(c.vc)); row('Empenhado', num(c.ve), 'Pago', num(c.vx), 'Saldo para contratação', num(c.vl)); row('');
   row('OS', 'NE', 'Valor empenhado', 'Valor do serviço', 'Data de expedição', 'Data de início', 'Descrição', 'Processo SEI', 'Pago', 'A pagar', 'Prazo de conclusão', 'Situação', 'Termo provisório (limite)', 'Termo provisório (evento)', 'Termo definitivo (limite)', 'Termo definitivo (evento)');
   state.servicos.forEach(o => row(o.numero, osNEs(o).join(', '), num(osEmpenhado(o)), num(osValor(o)), fmtDate(o.data), fmtDate(o.inicio), o.descricao, o.processo, num(osPago(o)), num(osValor(o) - osPago(o)), fmtDate(o.conclusao), OS_STATUS[o.status], fmtDate(tpLim(o)), fmtDate(o.tpData), fmtDate(tdLim(o)), fmtDate(o.tdData)));
-  row(''); row('MEDIÇÕES'); row('NE', 'OS', 'Medição', 'Início', 'Prazo', 'Valor', 'Situação', 'Medida em', 'Paga em', 'Fatura');
-  state.servicos.forEach(o => o.medicoes.forEach(m => row(osNEs(o).join(', '), o.numero, medNome(o, m), dt(m.inicio), dt(m.prazo), num(m.valor), MED_STATUS[m.status], dt(m.medidaEm), dt(m.pagaEm), m.fatura)));
+  row(''); row('MEDIÇÕES'); row('NE', 'OS', 'Medição', 'Início', 'Prazo', 'Valor previsto', 'Valor executado', '% executado', 'Situação', 'Medida em', 'Paga em', 'Fatura');
+  state.servicos.forEach(o => o.medicoes.forEach(m => row(osNEs(o).join(', '), o.numero, medNome(o, m), dt(m.inicio), dt(m.prazo), num(m.valor), num(m.executado), m.valor ? num(medFrac(m) * 100) : '', MED_STATUS[m.status], dt(m.medidaEm), dt(m.pagaEm), m.fatura)));
   row(''); row('COMPOSIÇÕES'); row('OS', 'Sub', 'Item', 'Código', 'Banco', 'Descrição', 'Und.', 'Quant.', 'Valor unit.', 'Total', 'Anotação');
   state.servicos.forEach(o => o.itens.forEach((l, i) => row(o.numero, `1.${i + 1}`, l.i, l.c, l.b, l.d, l.u, num(l.qtd), num(precoServ(l.p)), num(linhaTotal(l)), l.obs)));
   download(new Blob(['\ufeff' + L.join('\r\n')], { type: 'text/csv;charset=utf-8' }), `Controle ${fileSafe(arpTitulo(a))} - ${todayISO()}.csv`);

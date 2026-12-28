@@ -90,6 +90,14 @@ const medFeita = m => m.status === 'medida' || m.status === 'paga';
 /** Fração executada do valor previsto (null quando não há valor previsto). */
 const medFrac = m => m.valor ? m.executado / m.valor : null;
 const medPct = m => m.valor ? fp(medFrac(m)) : '—';
+/** Valor atrasado: o que falta executar nas medições com prazo vencido. */
+const medAtraso = (o, m) => o.arquivada || !osConta(o) || !medAtrasada(m) ? 0 : Math.max(0, r2(m.valor - m.executado));
+const osAtraso = o => r2(sum(o.medicoes, m => medAtraso(o, m)));
+/** Barra: verde = executado, vermelho = atrasado; com os percentuais sobre a base. */
+function barraExec(exec, atraso, base) {
+  const pe = base ? exec / base : 0, pa = base ? atraso / base : 0, w = Math.min(1, pe) * 100;
+  return `<div class="cell-bar exec-bar"><i style="width:${w}%;background:var(--good)"></i><i style="width:${Math.min(100 - w, pa * 100)}%;background:var(--bad)"></i></div><small class="exec-txt"><span>${fp(pe)} executado</span>${pa ? `<span class="med-atr">${fp(pa)} atrasado</span>` : ''}</small>`;
+}
 /** Muda a situação; ao medir ou pagar, preenche a data de hoje e sugere 100% executado. */
 function medMudar(m, st) {
   const era = medFeita(m);
@@ -256,23 +264,24 @@ const termoTxt = (lim, data) => data ? `<span class="chip good" style="padding:1
 /** Medições de uma NE (linha interna da tabela), com a situação editável. */
 function medTabela(o) {
   if (!o.medicoes.length) return `<div class="med-vazio">Nenhuma medição cadastrada. <button type="button" class="btn sm" onclick="osForm('${o.id}')">${ic('plus', 13)} Medições</button></div>`;
-  return `<table class="med-tbl"><thead><tr><th>Medição</th><th>Início</th><th>Prazo</th><th class="num">Valor previsto</th><th class="num">Executado</th><th class="num">% exec.</th><th>Situação</th><th>Medida / paga em</th><th>Fatura</th></tr></thead><tbody>${o.medicoes.map(m => {
+  const vNE = osValor(o), sm = r2(sum(o.medicoes, 'valor'));
+  return `<table class="med-tbl"><thead><tr><th>Medição</th><th>Início</th><th>Prazo</th><th class="num">Valor previsto</th><th class="num">Executado</th><th>Andamento da etapa</th><th>Situação</th><th>Medida / paga em</th><th>Fatura</th></tr></thead><tbody>${o.medicoes.map(m => {
     const x = m.prazo && (m.status === 'prevista' || m.status === 'andamento') && !o.arquivada ? daysUntil(m.prazo) : null;
-    return `<tr><td>${esc(medNome(o, m))}</td><td>${fmtDate(m.inicio)}</td><td>${fmtDate(m.prazo)}${x != null ? ` <span class="${x < 0 ? 'med-atr' : 'muted'}">${x < 0 ? `${-x}d atraso` : x === 0 ? 'hoje' : `${x}d`}</span>` : ''}</td><td class="num">${fm(m.valor)}</td><td class="num">${fm(m.executado)}</td><td class="num ${m.executado > m.valor + 0.005 ? 'med-falta' : ''}">${medPct(m)}</td>
+    return `<tr><td>${esc(medNome(o, m))}</td><td>${fmtDate(m.inicio)}</td><td>${fmtDate(m.prazo)}${x != null ? ` <span class="${x < 0 ? 'med-atr' : 'muted'}">${x < 0 ? `${-x}d atraso` : x === 0 ? 'hoje' : `${x}d`}</span>` : ''}</td><td class="num">${fm(m.valor)}${vNE ? `<small>${fp(m.valor / vNE)} da NE</small>` : ''}</td><td class="num">${fm(m.executado)}</td><td class="med-and">${m.valor ? barraExec(m.executado, medAtraso(o, m), m.valor) : '—'}</td>
       <td><select class="inline" style="background:${DEM_COR[MED_DEM[m.status]]}22" onchange="setMedStatus('${o.id}','${m.id}',this.value)">${Object.entries(MED_STATUS).map(([k, v]) => `<option value="${k}" ${m.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
       <td>${m.status === 'medida' || m.status === 'paga' ? fmtDate(m[medDataK(m)]) : '—'}</td><td>${esc(m.fatura) || '—'}</td></tr>`;
-  }).join('')}</tbody><tfoot><tr><td colspan="3">Total</td><td class="num">${fm(sum(o.medicoes, 'valor'))}</td><td class="num">${fm(osExec(o))}</td><td class="num">${sum(o.medicoes, 'valor') ? fp(osExec(o) / sum(o.medicoes, 'valor')) : '—'}</td><td colspan="3"></td></tr></tfoot></table>`;
+  }).join('')}</tbody><tfoot><tr><td colspan="3">Total</td><td class="num">${fm(sm)}${vNE ? `<small>${fp(sm / vNE)} da NE</small>` : ''}</td><td class="num">${fm(osExec(o))}</td><td class="med-and">${vNE ? barraExec(osExec(o), osAtraso(o), vNE) : '—'}</td><td colspan="3"></td></tr></tfoot></table>`;
 }
 function osTabela(lista, acoes) {
   const nCol = acoes ? 9 : 7;
   return `<div class="table-wrap"><table class="tbl os-tbl"><thead><tr><th>NE</th><th>Serviço</th><th class="num">Valor da NE</th><th>Medições</th><th class="num">A pagar</th><th>Conclusão</th>${acoes ? '<th>Termos</th>' : ''}<th>Situação</th>${acoes ? '<th></th>' : ''}</tr></thead><tbody>
     ${lista.map(o => {
-      const v = osValor(o), pg = osPago(o), ex = osExec(o), dc = o.conclusao && o.status !== 'concluida' && osConta(o) && !o.arquivada ? daysUntil(o.conclusao) : null;
+      const v = osValor(o), pg = osPago(o), dc = o.conclusao && o.status !== 'concluida' && osConta(o) && !o.arquivada ? daysUntil(o.conclusao) : null;
       const arq = o.arquivada || !osConta(o) ? 'arq' : '', nM = o.medicoes.filter(medFeita).length;
       return `<tr class="${arq}" style="cursor:pointer" onclick="if(!event.target.closest('button'))osForm('${o.id}')"><td style="white-space:nowrap"><b>${esc(osNEs(o).join(', ') || 'sem número')}</b>${o.numero ? `<small>OS ${esc(o.numero)}</small>` : ''}</td>
         <td style="min-width:150px">${esc(o.descricao || '—')}${o.local ? `<small>${esc(o.local)}</small>` : ''}${o.processo ? `<small>SEI ${esc(o.processo)}</small>` : ''}</td>
         <td class="num"><b>${fm(v)}</b>${o.itens.length && Math.abs(osComposicao(o) - v) > 0.01 ? `<small style="color:var(--warn-ink)">composição ${fm(osComposicao(o))}</small>` : ''}</td>
-        <td style="min-width:110px">${o.medicoes.length ? `${nM} de ${o.medicoes.length}<div class="cell-bar"><i style="width:${Math.min(100, ex / (v || 1) * 100)}%;background:var(--good)"></i></div><small>${fp(ex / (v || 1))} executado</small>` : '<span class="muted">—</span>'}</td>
+        <td style="min-width:120px">${o.medicoes.length ? `${nM} de ${o.medicoes.length}${barraExec(osExec(o), osAtraso(o), v)}` : '<span class="muted">—</span>'}</td>
         <td class="num"><b>${fm(r2(v - pg))}</b><small>pago ${fm(pg)}</small></td>
         <td>${fmtDate(o.conclusao)}${dc != null ? `<small style="${dc < 0 ? 'color:var(--bad-ink);font-weight:600' : ''}">${dc < 0 ? daysLabel(dc) : 'faltam ' + daysLabel(dc)}</small>` : ''}</td>
         ${acoes ? `<td class="termos"><div><small>Prov.</small> ${termoTxt(tpLim(o), o.tpData)}</div><div><small>Def.</small> ${termoTxt(tdLim(o), o.tdData)}</div></td>` : ''}<td>${osStatusChip(o)}</td>

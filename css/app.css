@@ -705,3 +705,5 @@ select.inline{font-weight:500}
 .g-bar{top:1px;bottom:1px}
 /* v18: executado das medições */
 .med-tbl{max-width:1080px}.os-tbl .med-tbl tfoot td{padding:6px 10px;background:none;font-size:12.5px;border-bottom:0;color:var(--ink-2);font-weight:550}.med-form td{vertical-align:top;padding-left:4px;padding-right:4px}.med-form .m-pct{display:block;text-align:right;margin-top:3px;white-space:nowrap;color:var(--ink-2)}.med-form [data-c="fatura"]:not(:first-child){margin-top:5px}
+/* v19: executado x atrasado */
+.exec-bar{gap:0}.tbl small.exec-txt{display:flex;flex-wrap:wrap;gap:0 8px;margin-top:3px;white-space:nowrap}.med-tbl small{display:block;font-size:11px;font-weight:400;color:var(--ink-3)}.med-tbl .med-and{min-width:150px}.med-tbl td{vertical-align:middle}.exec-txt .med-atr{color:var(--bad-ink);font-weight:550}
